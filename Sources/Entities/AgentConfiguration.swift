@@ -17,7 +17,7 @@
 import Foundation
 
 struct AgentConfiguration {
-  
+
   let reportPortalURL: URL
   let projectName: String
   let launchName: String
@@ -26,5 +26,9 @@ struct AgentConfiguration {
   let tags: [String]
   let launchMode: LaunchMode
   let testNameRules: NameRules
-  
+
+  /// Optional provider for test-level custom attributes
+  /// When set, attributes will be collected for each test and sent to ReportPortal
+  let attributeProvider: AttributeProvider?
+
 }
