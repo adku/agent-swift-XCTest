@@ -70,6 +70,137 @@ Or in XCode:
 
 **CI Override:** CI can override this value: `TEST_PLAN_NAME="Nightly Tests" xcodebuild test ...`
 
+## Test-Level Custom Attributes (v4.1+)
+
+Add custom metadata (attributes) to individual test cases in ReportPortal. Attributes appear as key-value pairs on test items, enabling powerful filtering, grouping, and compliance tracking.
+
+### Use Cases
+
+- **Component/Service Identification**: Tag tests with the component they verify
+- **Test Ownership**: Track which team owns each test
+- **Environment Metadata**: Add deployment environment info
+- **Compliance**: Attach compliance framework tags (EQF, regulatory standards)
+- **Custom Categorization**: Any custom metadata your organization needs
+
+### Configuration
+
+#### 1. Configure Info.plist
+
+Add the `ReportPortalAttributeKeys` array with environment variable names to read:
+
+```xml
+<key>ReportPortalAttributeKeys</key>
+<array>
+    <string>COMPONENT</string>
+    <string>SCENARIO_OWNER</string>
+</array>
+```
+
+#### 2. Set Environment Variables
+
+**Option A: Test Plan** (`.xctestplan` file)
+
+```json
+{
+  "defaultOptions": {
+    "environmentVariableEntries": [
+      {
+        "key": "COMPONENT",
+        "value": "user-service"
+      },
+      {
+        "key": "SCENARIO_OWNER",
+        "value": "team-alpha"
+      }
+    ]
+  }
+}
+```
+
+**Option B: Xcode Scheme**
+
+Navigate to: Product → Scheme → Edit Scheme → Test → Arguments → Environment Variables
+
+Add:
+- `COMPONENT` = `user-service`
+- `SCENARIO_OWNER` = `team-alpha`
+
+**Option C: CI/CD Environment**
+
+```bash
+# Jenkins/GitHub Actions
+export COMPONENT="payment-service"
+export SCENARIO_OWNER="payments-team"
+xcodebuild test -scheme MyApp
+```
+
+#### 3. Result in ReportPortal
+
+Each test in ReportPortal will show:
+- **component**: `user-service`
+- **scenario_owner**: `team-alpha`
+
+### Advanced: Custom AttributeProvider
+
+For more control, implement the `AttributeProvider` protocol:
+
+```swift
+import ReportPortal
+
+class CustomAttributeProvider: AttributeProvider {
+    func attributes(for test: XCTestCase) -> [[String: String]] {
+        // Read from test class metadata, annotations, or any source
+        let component = type(of: test).componentName // Your custom logic
+        let priority = test.priority // Your custom property
+
+        return [
+            ["key": "component", "value": component],
+            ["key": "priority", "value": priority]
+        ]
+    }
+}
+
+// Set in your test bundle configuration
+// (Advanced usage - most users should use environment variables)
+```
+
+### Example: EQF Compliance
+
+For organizations following Engineering Quality Framework (EQF) standards:
+
+```xml
+<!-- Info.plist -->
+<key>ReportPortalAttributeKeys</key>
+<array>
+    <string>COMPONENT</string>
+    <string>SCENARIO_OWNER</string>
+    <string>TEST_LEVEL</string>
+</array>
+```
+
+```json
+// .xctestplan
+{
+  "defaultOptions": {
+    "environmentVariableEntries": [
+      { "key": "COMPONENT", "value": "ios-self-service" },
+      { "key": "SCENARIO_OWNER", "value": "mobile-team" },
+      { "key": "TEST_LEVEL", "value": "e2e" }
+    ]
+  }
+}
+```
+
+**Result**: All tests tagged with EQF-compliant metadata for reporting and analytics.
+
+### Filtering in ReportPortal
+
+Once attributes are attached, use ReportPortal's filter capabilities:
+- Filter launches by `component:user-service`
+- Group tests by `scenario_owner`
+- Track coverage per component
+- Generate compliance reports
+
 ## Parallel Test Execution (v4.0+)
 
 Starting with v4.0, the agent fully supports **parallel test execution**, allowing you to dramatically reduce CI/CD pipeline times. Tests can be executed across multiple simulator instances simultaneously while maintaining proper test hierarchy and reporting in ReportPortal.
