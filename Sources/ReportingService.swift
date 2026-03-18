@@ -152,18 +152,26 @@ public final class ReportingService: Sendable {
     /// - Parameters:
     ///   - operation: TestOperation with metadata
     ///   - launchID: Parent launch ID
+    ///   - attributes: Optional custom attributes for this test
     /// - Returns: Test item ID (UUID string)
-    func startTest(operation: TestOperation, launchID: String) async throws -> String {
+    func startTest(operation: TestOperation, launchID: String, attributes: [[String: String]] = []) async throws -> String {
         let endPoint = StartItemEndPoint(
             itemName: operation.testName,
             parentID: operation.suiteID,
             launchID: launchID,
-            type: .step  // Individual test method = type .step
+            type: .step,  // Individual test method = type .step
+            attributes: attributes
         )
 
         let result: Item = try await httpClient.callEndPoint(endPoint)
 
-        Logger.shared.info("Test started: \(result.id)", correlationID: operation.correlationID)
+        if !attributes.isEmpty {
+            let attrStr = attributes.map { "\($0["key"] ?? "?"):\($0["value"] ?? "?")" }.joined(separator: ", ")
+            Logger.shared.info("Test started: \(result.id) with attributes: [\(attrStr)]", correlationID: operation.correlationID)
+        } else {
+            Logger.shared.info("Test started: \(result.id)", correlationID: operation.correlationID)
+        }
+
         return result.id
     }
 

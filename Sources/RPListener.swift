@@ -20,16 +20,19 @@ open class RPListener: NSObject, XCTestObservation {
 
     private var reportingService: ReportingService?
 
+    // Configuration read from Info.plist (needed for AttributeProvider)
+    private var configuration: AgentConfiguration?
+
     // Shared actors for parallel execution
     private let launchManager = LaunchManager.shared
     private let operationTracker = OperationTracker.shared
 
     // Root suite ID stored directly (no coordination needed for single bundle)
     private var rootSuiteID: String?
-    
+
     // Task for root suite creation (to synchronize child suites)
     private var rootSuiteCreationTask: Task<String, Error>?
-    
+
     // Flag to ensure launch is created only once
     private var isLaunchCreated = false
     
@@ -89,7 +92,14 @@ open class RPListener: NSObject, XCTestObservation {
                 testNameRules.update(with: .whiteSpaceOnCamelCase)
             }
         }
-        
+
+        // Read attribute provider configuration
+        var attributeProvider: AttributeProvider?
+        if let attributeKeys = bundleProperties["ReportPortalAttributeKeys"] as? [String], !attributeKeys.isEmpty {
+            attributeProvider = EnvironmentAttributeProvider(keys: attributeKeys)
+            Logger.shared.info("📋 AttributeProvider configured with keys: \(attributeKeys.joined(separator: ", "))")
+        }
+
         return AgentConfiguration(
             reportPortalURL: portalURL,
             projectName: projectName,
@@ -98,14 +108,18 @@ open class RPListener: NSObject, XCTestObservation {
             portalToken: token,
             tags: tags,
             launchMode: launchMode,
-            testNameRules: testNameRules
+            testNameRules: testNameRules,
+            attributeProvider: attributeProvider
         )
     }
     
     public func testBundleWillStart(_ testBundle: Bundle) {
-        let configuration = readConfiguration(from: testBundle)
-        
-        guard configuration.shouldSendReport else {
+        let config = readConfiguration(from: testBundle)
+
+        // Store configuration for use in testCaseWillStart
+        self.configuration = config
+
+        guard config.shouldSendReport else {
             Logger.shared.warning("⚠️ Reporting disabled: Set 'YES' for 'PushTestDataToReportPortal' in Info.plist to enable ReportPortal reporting")
             return
         }
@@ -118,9 +132,9 @@ open class RPListener: NSObject, XCTestObservation {
         
         isLaunchCreated = true
         Logger.shared.info("🎬 First bundle start detected - initializing ReportPortal reporting")
-        
+
         // Create service for v4.0.0 async/await parallel execution
-        let reportingService = ReportingService(configuration: configuration)
+        let reportingService = ReportingService(configuration: config)
         self.reportingService = reportingService
         
         // Get launch UUID (synchronous access, no API call)
@@ -388,14 +402,17 @@ open class RPListener: NSObject, XCTestObservation {
                 
                 // Register test in tracker
                 await operationTracker.registerTest(operation, identifier: identifier)
-                
-                // Start test in ReportPortal
-                let testID = try await asyncService.startTest(operation: operation, launchID: launchID)
-                
+
+                // Collect custom attributes from provider (if configured)
+                let customAttributes = self.configuration?.attributeProvider?.attributes(for: testCase) ?? []
+
+                // Start test in ReportPortal with custom attributes
+                let testID = try await asyncService.startTest(operation: operation, launchID: launchID, attributes: customAttributes)
+
                 // Update operation with test ID
                 operation.testID = testID
                 await operationTracker.updateTest(operation, identifier: identifier)
-                
+
                 Logger.shared.info("Test started: \(testID)", correlationID: correlationID)
             } catch {
                 Logger.shared.error("Failed to start test '\(testCase.name)': \(error.localizedDescription)")
